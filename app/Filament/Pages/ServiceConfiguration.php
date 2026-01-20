@@ -93,8 +93,6 @@ class ServiceConfiguration extends Page implements HasForms
             'paypal_client_secret' => $paypalConfig?->paypal_client_secret ?? '',
             'paypal_webhook_id' => $paypalConfig?->paypal_webhook_id ?? '',
         ];
-
-        $this->form->fill();
     }
 
     public function form(Form $form): Form
@@ -115,33 +113,44 @@ class ServiceConfiguration extends Page implements HasForms
                                     ->schema([
                                         TextInput::make('whatsappData.whatsapp_api_token')
                                             ->label('API Token')
-                                            ->required()
+                                            ->required(fn ($get) => $get('whatsappData.is_active'))
                                             ->password()
                                             ->revealable()
                                             ->helperText('Token d\'accès depuis Meta Business Suite'),
 
                                         TextInput::make('whatsappData.whatsapp_phone_number_id')
                                             ->label('Phone Number ID')
-                                            ->required()
+                                            ->required(fn ($get) => $get('whatsappData.is_active'))
                                             ->helperText('ID du numéro de téléphone WhatsApp Business'),
 
                                         TextInput::make('whatsappData.whatsapp_api_version')
                                             ->label('Version API')
-                                            ->required()
+                                            ->required(fn ($get) => $get('whatsappData.is_active'))
                                             ->default('v21.0')
                                             ->helperText('Ex: v21.0'),
 
                                         TextInput::make('whatsappData.whatsapp_template_name')
                                             ->label('Nom du template')
-                                            ->required()
+                                            ->required(fn ($get) => $get('whatsappData.is_active'))
                                             ->helperText('Nom du template approuvé dans WhatsApp Business Manager'),
 
                                         TextInput::make('whatsappData.whatsapp_language')
                                             ->label('Langue du template')
-                                            ->required()
+                                            ->required(fn ($get) => $get('whatsappData.is_active'))
                                             ->default('fr')
                                             ->helperText('Ex: fr, en, fr_FR, en_US'),
                                     ])->columns(2),
+
+                                Section::make()
+                                    ->schema([
+                                        \Filament\Forms\Components\Actions::make([
+                                            \Filament\Forms\Components\Actions\Action::make('save_whatsapp')
+                                                ->label('Enregistrer WhatsApp')
+                                                ->icon('heroicon-o-check')
+                                                ->color('success')
+                                                ->action('saveWhatsApp'),
+                                        ]),
+                                    ]),
                             ]),
 
                         // Nexah SMS Tab
@@ -156,37 +165,48 @@ class ServiceConfiguration extends Page implements HasForms
                                     ->schema([
                                         TextInput::make('nexahData.nexah_base_url')
                                             ->label('URL de base')
-                                            ->required()
+                                            ->required(fn ($get) => $get('nexahData.is_active'))
                                             ->url()
                                             ->placeholder('https://api.nexah.net')
                                             ->helperText('URL de base de l\'API Nexah'),
 
                                         TextInput::make('nexahData.nexah_send_endpoint')
                                             ->label('Endpoint d\'envoi')
-                                            ->required()
+                                            ->required(fn ($get) => $get('nexahData.is_active'))
                                             ->default('/sms/1/text/single'),
 
                                         TextInput::make('nexahData.nexah_credits_endpoint')
                                             ->label('Endpoint crédits')
-                                            ->required()
+                                            ->required(fn ($get) => $get('nexahData.is_active'))
                                             ->default('/account/1/balance'),
 
                                         TextInput::make('nexahData.nexah_user')
                                             ->label('Utilisateur')
-                                            ->required(),
+                                            ->required(fn ($get) => $get('nexahData.is_active')),
 
                                         TextInput::make('nexahData.nexah_password')
                                             ->label('Mot de passe')
-                                            ->required()
+                                            ->required(fn ($get) => $get('nexahData.is_active'))
                                             ->password()
                                             ->revealable(),
 
                                         TextInput::make('nexahData.nexah_sender_id')
                                             ->label('Sender ID')
-                                            ->required()
+                                            ->required(fn ($get) => $get('nexahData.is_active'))
                                             ->maxLength(11)
                                             ->helperText('Nom de l\'expéditeur (max 11 caractères)'),
                                     ])->columns(2),
+
+                                Section::make()
+                                    ->schema([
+                                        \Filament\Forms\Components\Actions::make([
+                                            \Filament\Forms\Components\Actions\Action::make('save_nexah')
+                                                ->label('Enregistrer Nexah SMS')
+                                                ->icon('heroicon-o-check')
+                                                ->color('success')
+                                                ->action('saveNexah'),
+                                        ]),
+                                    ]),
                             ]),
 
                         // FreeMoPay Tab
@@ -201,25 +221,25 @@ class ServiceConfiguration extends Page implements HasForms
                                     ->schema([
                                         TextInput::make('freemopayData.freemopay_base_url')
                                             ->label('URL de base')
-                                            ->required()
+                                            ->required(fn ($get) => $get('freemopayData.is_active'))
                                             ->url()
                                             ->default('https://api-v2.freemopay.com'),
 
                                         TextInput::make('freemopayData.freemopay_app_key')
                                             ->label('App Key')
-                                            ->required()
+                                            ->required(fn ($get) => $get('freemopayData.is_active'))
                                             ->password()
                                             ->revealable(),
 
                                         TextInput::make('freemopayData.freemopay_secret_key')
                                             ->label('Secret Key')
-                                            ->required()
+                                            ->required(fn ($get) => $get('freemopayData.is_active'))
                                             ->password()
                                             ->revealable(),
 
                                         TextInput::make('freemopayData.freemopay_callback_url')
                                             ->label('Callback URL')
-                                            ->required()
+                                            ->required(fn ($get) => $get('freemopayData.is_active'))
                                             ->url()
                                             ->helperText('URL publique pour recevoir les notifications (HTTPS en production)'),
                                     ])->columns(2),
@@ -270,6 +290,17 @@ class ServiceConfiguration extends Page implements HasForms
                                             ->maxValue(5)
                                             ->default(0.5),
                                     ])->columns(3)->collapsible(),
+
+                                Section::make()
+                                    ->schema([
+                                        \Filament\Forms\Components\Actions::make([
+                                            \Filament\Forms\Components\Actions\Action::make('save_freemopay')
+                                                ->label('Enregistrer FreeMoPay')
+                                                ->icon('heroicon-o-check')
+                                                ->color('success')
+                                                ->action('saveFreeMoPay'),
+                                        ]),
+                                    ]),
                             ]),
 
                         // PayPal Tab
@@ -288,21 +319,21 @@ class ServiceConfiguration extends Page implements HasForms
                                                 'sandbox' => 'Sandbox (Test)',
                                                 'live' => 'Live (Production)',
                                             ])
-                                            ->required()
+                                            ->required(fn ($get) => $get('paypalData.is_active'))
                                             ->default('sandbox')
                                             ->reactive()
                                             ->helperText('Utilisez Sandbox pour les tests'),
 
                                         TextInput::make('paypalData.paypal_client_id')
                                             ->label('Client ID')
-                                            ->required()
+                                            ->required(fn ($get) => $get('paypalData.is_active'))
                                             ->password()
                                             ->revealable()
                                             ->helperText('Client ID depuis votre compte PayPal Developer'),
 
                                         TextInput::make('paypalData.paypal_client_secret')
                                             ->label('Client Secret')
-                                            ->required()
+                                            ->required(fn ($get) => $get('paypalData.is_active'))
                                             ->password()
                                             ->revealable()
                                             ->helperText('Secret depuis votre compte PayPal Developer'),
@@ -324,22 +355,27 @@ Pour configurer PayPal:
 3. Configurez le webhook si nécessaire'),
                                     ])
                                     ->collapsible(),
+
+                                Section::make()
+                                    ->schema([
+                                        \Filament\Forms\Components\Actions::make([
+                                            \Filament\Forms\Components\Actions\Action::make('save_paypal')
+                                                ->label('Enregistrer PayPal')
+                                                ->icon('heroicon-o-check')
+                                                ->color('success')
+                                                ->action('savePayPal'),
+                                        ]),
+                                    ]),
                             ]),
                     ])
                     ->columnSpanFull()
                     ->persistTabInQueryString(),
-            ])
-            ->statePath('data');
+            ]);
     }
 
     protected function getFormActions(): array
     {
         return [
-            \Filament\Actions\Action::make('save')
-                ->label('Enregistrer')
-                ->icon('heroicon-o-check')
-                ->submit('save'),
-
             \Filament\Actions\Action::make('test_whatsapp')
                 ->label('Tester WhatsApp')
                 ->color('info')
@@ -365,30 +401,83 @@ Pour configurer PayPal:
         return false;
     }
 
-    public function save(): void
+    public function saveWhatsApp(): void
     {
         try {
             $data = $this->form->getState();
 
-            // Save WhatsApp config
             ServiceConfigModel::updateOrCreate(
                 ['service_type' => 'whatsapp'],
                 $data['whatsappData']
             );
 
-            // Save Nexah config
+            ServiceConfigModel::clearCache();
+
+            Notification::make()
+                ->success()
+                ->title('Configuration WhatsApp enregistrée')
+                ->body('La configuration WhatsApp a été enregistrée avec succès.')
+                ->send();
+
+            $this->loadConfigurations();
+        } catch (Halt $exception) {
+            return;
+        }
+    }
+
+    public function saveNexah(): void
+    {
+        try {
+            $data = $this->form->getState();
+
             ServiceConfigModel::updateOrCreate(
                 ['service_type' => 'nexah_sms'],
                 $data['nexahData']
             );
 
-            // Save FreeMoPay config
+            ServiceConfigModel::clearCache();
+
+            Notification::make()
+                ->success()
+                ->title('Configuration Nexah SMS enregistrée')
+                ->body('La configuration Nexah SMS a été enregistrée avec succès.')
+                ->send();
+
+            $this->loadConfigurations();
+        } catch (Halt $exception) {
+            return;
+        }
+    }
+
+    public function saveFreeMoPay(): void
+    {
+        try {
+            $data = $this->form->getState();
+
             ServiceConfigModel::updateOrCreate(
                 ['service_type' => 'freemopay'],
                 $data['freemopayData']
             );
 
-            // Save PayPal config
+            ServiceConfigModel::clearCache();
+
+            Notification::make()
+                ->success()
+                ->title('Configuration FreeMoPay enregistrée')
+                ->body('La configuration FreeMoPay a été enregistrée avec succès.')
+                ->send();
+
+            $this->loadConfigurations();
+        } catch (Halt $exception) {
+            return;
+        }
+    }
+
+    public function savePayPal(): void
+    {
+        try {
+            $data = $this->form->getState();
+
             ServiceConfigModel::updateOrCreate(
                 ['service_type' => 'paypal'],
                 $data['paypalData']
@@ -398,8 +487,8 @@ Pour configurer PayPal:
 
             Notification::make()
                 ->success()
-                ->title('Configuration enregistrée')
-                ->body('Les configurations ont été enregistrées avec succès.')
+                ->title('Configuration PayPal enregistrée')
+                ->body('La configuration PayPal a été enregistrée avec succès.')
                 ->send();
 
             $this->loadConfigurations();
@@ -407,6 +496,7 @@ Pour configurer PayPal:
             return;
         }
     }
+
 
     public function testWhatsApp(): void
     {

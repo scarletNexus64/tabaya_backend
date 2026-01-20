@@ -437,17 +437,37 @@ class FreeMoPayService
         // Remove +, spaces, dashes
         $cleaned = preg_replace('/[\s\-+]/', '', $phone);
 
-        // Check if starts with 237 (Cameroon) or 243 (RDC)
-        if (!str_starts_with($cleaned, '237') && !str_starts_with($cleaned, '243')) {
-            throw new \Exception("Phone number must start with 237 (Cameroon) or 243 (RDC): {$phone}");
+        // If already starts with 237 or 243, validate and return
+        if (str_starts_with($cleaned, '237') || str_starts_with($cleaned, '243')) {
+            // Check length (12 digits expected)
+            if (strlen($cleaned) !== 12 || !ctype_digit($cleaned)) {
+                throw new \Exception("Invalid phone format. Expected 12 digits (237XXXXXXXXX): {$phone}");
+            }
+            return $cleaned;
         }
 
-        // Check length (12 digits expected)
-        if (strlen($cleaned) !== 12 || !ctype_digit($cleaned)) {
-            throw new \Exception("Invalid phone format. Expected 12 digits (237XXXXXXXXX): {$phone}");
+        // Auto-detect country and add prefix if number is 9 digits (local format)
+        if (strlen($cleaned) === 9 && ctype_digit($cleaned)) {
+            $firstDigit = substr($cleaned, 0, 1);
+            $firstTwoDigits = substr($cleaned, 0, 2);
+
+            // Cameroon numbers (start with 6)
+            if ($firstDigit === '6') {
+                Log::info("   ℹ️  Auto-detected Cameroon number, adding 237 prefix");
+                return '237' . $cleaned;
+            }
+
+            // RDC numbers (start with 8 or 9)
+            if ($firstDigit === '8' || $firstDigit === '9') {
+                Log::info("   ℹ️  Auto-detected RDC number, adding 243 prefix");
+                return '243' . $cleaned;
+            }
+
+            throw new \Exception("Unable to detect country for phone number: {$phone}. Please provide full number with country code (237XXXXXXXXX or 243XXXXXXXXX)");
         }
 
-        return $cleaned;
+        // Invalid format
+        throw new \Exception("Invalid phone format. Expected 9 digits (local) or 12 digits with country code (237XXXXXXXXX): {$phone}");
     }
 
     /**

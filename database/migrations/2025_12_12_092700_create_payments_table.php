@@ -13,7 +13,7 @@ return new class extends Migration
 
             // Relations (user OU company peut payer)
             $table->foreignId('user_id')->nullable()->constrained()->onDelete('cascade');
-            $table->foreignId('company_id')->nullable()->constrained()->onDelete('cascade');
+            $table->unsignedBigInteger('company_id')->nullable(); // No FK constraint since companies table doesn't exist yet
 
             // Relation polymorphique (pour quoi on paie: subscription, service, etc.)
             $table->morphs('payable'); // payable_type, payable_id

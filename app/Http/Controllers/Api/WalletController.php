@@ -1,0 +1,265 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Services\WalletService;
+use App\Services\Payment\FreeMoPayService;
+use App\Models\PlatformSetting;
+use App\Models\Payment;
+use App\Models\WalletTransaction;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Exception;
+
+class WalletController extends Controller
+{
+    protected $walletService;
+    protected $paymentService;
+
+    public function __construct(WalletService $walletService, FreeMoPayService $paymentService)
+    {
+        $this->walletService = $walletService;
+        $this->paymentService = $paymentService;
+    }
+
+    /**
+     * Get wallet balance and stats
+     */
+    public function index(Request $request)
+    {
+        try {
+            $user = $request->user();
+            $stats = $this->walletService->getWalletStats($user);
+
+            return response()->json([
+                'success' => true,
+                'data' => $stats,
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch wallet information',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Get transaction history
+     */
+    public function transactions(Request $request)
+    {
+        try {
+            $user = $request->user();
+            $type = $request->query('type');
+            $perPage = $request->query('per_page', 20);
+
+            $transactions = $this->walletService->getTransactionHistory($user, $type, $perPage);
+
+            return response()->json([
+                'success' => true,
+                'data' => $transactions,
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to fetch transaction history',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Initiate deposit
+     */
+    public function deposit(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'amount' => 'required|numeric|min:' . PlatformSetting::getMinimumDeposit(),
+            'payment_method' => 'required|in:mtn_money,orange_money',
+            'phone_number' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            \Log::warning('[Wallet Deposit] Validation failed', [
+                'errors' => $validator->errors()->toArray(),
+                'input' => $request->all(),
+            ]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $user = $request->user();
+
+            \Log::info('[Wallet Deposit] ╔════════════════════════════════════════════════════════════════════╗');
+            \Log::info('[Wallet Deposit] ║ 💰 INITIATING WALLET DEPOSIT                                      ║');
+            \Log::info('[Wallet Deposit] ╚════════════════════════════════════════════════════════════════════╝');
+            \Log::info('[Wallet Deposit]    👤 User: ' . $user->name . ' (ID: ' . $user->id . ')');
+            \Log::info('[Wallet Deposit]    💵 Amount: ' . $request->amount . ' XAF');
+            \Log::info('[Wallet Deposit]    📱 Phone: ' . $request->phone_number);
+            \Log::info('[Wallet Deposit]    💳 Method: ' . $request->payment_method);
+
+            // Initiate payment via FreeMoPay (this creates the Payment record internally)
+            $payment = $this->paymentService->initPayment(
+                $user,
+                $request->amount,
+                $request->phone_number,
+                'Recharge wallet',
+                null, // externalId will be auto-generated
+                null  // no payable entity for wallet deposit
+            );
+
+            \Log::info('[Wallet Deposit]    ✅ Payment created with ID: ' . $payment->id);
+            \Log::info('[Wallet Deposit]    📊 Payment status: ' . $payment->status);
+
+            // Check if payment was completed
+            if ($payment->status === 'completed') {
+                \Log::info('[Wallet Deposit]    🎉 Payment completed immediately, processing deposit...');
+
+                // Process deposit and update wallet
+                $transaction = $this->walletService->processDeposit($user, $payment);
+
+                \Log::info('[Wallet Deposit]    ✅ Wallet transaction created with ID: ' . $transaction->id);
+                \Log::info('[Wallet Deposit]    💰 New wallet balance: ' . $transaction->balance_after . ' XAF');
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Deposit completed successfully',
+                    'data' => [
+                        'payment' => $payment->fresh(),
+                        'transaction' => $transaction,
+                        'wallet' => $this->walletService->getWalletStats($user),
+                        'status' => 'completed',
+                    ],
+                ]);
+            } else {
+                \Log::info('[Wallet Deposit]    ⏳ Payment pending, waiting for user confirmation');
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Payment is being processed',
+                    'data' => [
+                        'payment' => $payment->fresh(),
+                        'status' => 'pending',
+                    ],
+                ]);
+            }
+        } catch (Exception $e) {
+            \Log::error('[Wallet Deposit] ╔════════════════════════════════════════════════════════════════════╗');
+            \Log::error('[Wallet Deposit] ║ ❌ DEPOSIT FAILED                                                 ║');
+            \Log::error('[Wallet Deposit] ╚════════════════════════════════════════════════════════════════════╝');
+            \Log::error('[Wallet Deposit]    ❌ Error: ' . $e->getMessage());
+            \Log::error('[Wallet Deposit]    📍 File: ' . $e->getFile() . ':' . $e->getLine());
+            \Log::error('[Wallet Deposit]    📚 Stack trace: ' . $e->getTraceAsString());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Deposit failed',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Request withdrawal
+     */
+    public function withdraw(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'amount' => 'required|numeric|min:' . PlatformSetting::getMinimumWithdrawal(),
+            'payment_method' => 'required|in:mtn_money,orange_money',
+            'phone_number' => 'required|string',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        try {
+            $user = $request->user();
+
+            // Process withdrawal request
+            $transaction = $this->walletService->processWithdrawal(
+                $user,
+                $request->amount,
+                $request->phone_number,
+                $request->payment_method
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Withdrawal request submitted. Funds will be processed shortly.',
+                'data' => [
+                    'transaction' => $transaction,
+                    'wallet' => $this->walletService->getWalletStats($user),
+                ],
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Withdrawal request failed',
+                'error' => $e->getMessage(),
+            ], 400);
+        }
+    }
+
+    /**
+     * Check payment status (for polling)
+     */
+    public function checkPaymentStatus(Request $request, $paymentId)
+    {
+        try {
+            $payment = Payment::findOrFail($paymentId);
+
+            // Ensure the payment belongs to the authenticated user
+            if ($payment->user_id !== $request->user()->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized',
+                ], 403);
+            }
+
+            // If payment is completed but wallet not credited, process it
+            if ($payment->status === 'completed' && !WalletTransaction::where('transactionable_id', $payment->id)
+                ->where('transactionable_type', get_class($payment))
+                ->where('type', 'deposit')
+                ->exists()) {
+
+                $transaction = $this->walletService->processDeposit($request->user(), $payment);
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Payment completed',
+                    'data' => [
+                        'payment' => $payment,
+                        'transaction' => $transaction,
+                        'wallet' => $this->walletService->getWalletStats($request->user()),
+                    ],
+                ]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'data' => [
+                    'payment' => $payment,
+                    'status' => $payment->status,
+                ],
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to check payment status',
+                'error' => $e->getMessage(),
+            ], 500);
+        }
+    }
+}

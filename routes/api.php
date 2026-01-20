@@ -7,6 +7,9 @@ use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\ProfessionalMessageController;
 use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\WalletController;
+use App\Http\Controllers\Api\ContributionController;
+use App\Http\Controllers\Api\PlatformSettingController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -23,6 +26,9 @@ Route::get('/categories', [CategoryController::class, 'index']);
 Route::get('/categories/{slug}', [CategoryController::class, 'show']);
 Route::get('/campaigns', [CampaignController::class, 'index']);
 Route::get('/campaigns/{slug}', [CampaignController::class, 'show']);
+
+// Platform settings (public)
+Route::get('/platform-settings/wallet', [PlatformSettingController::class, 'getWalletSettings']);
 
 // Protected routes
 Route::middleware('auth:sanctum')->group(function () {
@@ -62,4 +68,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/notifications/{id}/mark-read', [NotificationController::class, 'markAsRead']);
     Route::patch('/notifications/{id}/mark-unread', [NotificationController::class, 'markAsUnread']);
     Route::delete('/notifications/{id}', [NotificationController::class, 'destroy']);
+
+    // Wallet Management
+    Route::get('/wallet', [WalletController::class, 'index']);
+    Route::get('/wallet/transactions', [WalletController::class, 'transactions']);
+    Route::post('/wallet/deposit', [WalletController::class, 'deposit']);
+    Route::post('/wallet/withdraw', [WalletController::class, 'withdraw']);
+    Route::get('/wallet/payment-status/{paymentId}', [WalletController::class, 'checkPaymentStatus']);
+
+    // Contributions
+    Route::get('/contributions', [ContributionController::class, 'index']);
+    Route::get('/contributions/{id}', [ContributionController::class, 'show']);
+    Route::post('/contributions', [ContributionController::class, 'store']);
 });
