@@ -281,6 +281,17 @@ class WalletService
     }
 
     /**
+     * Get transaction by payment
+     */
+    public function getTransactionByPayment(Payment $payment): ?WalletTransaction
+    {
+        return WalletTransaction::where('transactionable_type', get_class($payment))
+            ->where('transactionable_id', $payment->id)
+            ->where('type', 'deposit')
+            ->first();
+    }
+
+    /**
      * Get platform revenue (total commissions)
      */
     public function getPlatformRevenue(): array

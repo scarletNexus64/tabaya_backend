@@ -15,32 +15,83 @@ class PlatformSettingsSeeder extends Seeder
         // Wallet settings
         PlatformSetting::updateOrCreate(
             ['key' => 'minimum_deposit_amount'],
-            ['value' => '100', 'description' => 'Montant minimum de dépôt wallet (XAF)']
+            [
+                'value' => '100',
+                'type' => 'decimal',
+                'group' => 'wallet',
+                'description' => 'Montant minimum de dépôt wallet (XAF)'
+            ]
         );
 
         PlatformSetting::updateOrCreate(
             ['key' => 'minimum_withdrawal_amount'],
-            ['value' => '500', 'description' => 'Montant minimum de retrait wallet (XAF)']
+            [
+                'value' => '500',
+                'type' => 'decimal',
+                'group' => 'wallet',
+                'description' => 'Montant minimum de retrait wallet (XAF)'
+            ]
         );
 
         PlatformSetting::updateOrCreate(
             ['key' => 'deposit_commission_percentage'],
-            ['value' => '2', 'description' => 'Commission sur les dépôts wallet (%)']
+            [
+                'value' => '2',
+                'type' => 'decimal',
+                'group' => 'wallet',
+                'description' => 'Commission sur les dépôts wallet (%)'
+            ]
         );
 
         PlatformSetting::updateOrCreate(
             ['key' => 'withdrawal_commission_percentage'],
-            ['value' => '1.5', 'description' => 'Commission sur les retraits wallet (%)']
+            [
+                'value' => '1.5',
+                'type' => 'decimal',
+                'group' => 'wallet',
+                'description' => 'Commission sur les retraits wallet (%)'
+            ]
         );
 
         PlatformSetting::updateOrCreate(
             ['key' => 'contribution_commission_percentage'],
-            ['value' => '5', 'description' => 'Commission sur les contributions (%)']
+            [
+                'value' => '5',
+                'type' => 'decimal',
+                'group' => 'wallet',
+                'description' => 'Commission sur les contributions (%)'
+            ]
         );
 
         PlatformSetting::updateOrCreate(
             ['key' => 'maximum_wallet_balance'],
-            ['value' => '1000000', 'description' => 'Solde maximum du wallet (XAF)']
+            [
+                'value' => '1000000',
+                'type' => 'decimal',
+                'group' => 'wallet',
+                'description' => 'Solde maximum du wallet (XAF)'
+            ]
+        );
+
+        // Payment settings
+        PlatformSetting::updateOrCreate(
+            ['key' => 'fcfa_to_usd_exchange_rate'],
+            [
+                'value' => '655',
+                'type' => 'decimal',
+                'group' => 'payment',
+                'description' => 'Taux de change FCFA vers USD (1 USD = X FCFA). Utilisé pour les paiements PayPal.'
+            ]
+        );
+
+        PlatformSetting::updateOrCreate(
+            ['key' => 'paypal_min_amount_usd'],
+            [
+                'value' => '1',
+                'type' => 'decimal',
+                'group' => 'payment',
+                'description' => 'Montant minimum pour les paiements PayPal (USD)'
+            ]
         );
 
         $this->command->info('Platform settings seeded successfully!');

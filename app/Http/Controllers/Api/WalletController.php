@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\WalletService;
 use App\Services\Payment\FreeMoPayService;
+use App\Services\Payment\PayPalService;
 use App\Models\PlatformSetting;
 use App\Models\Payment;
 use App\Models\WalletTransaction;
@@ -15,12 +16,17 @@ use Exception;
 class WalletController extends Controller
 {
     protected $walletService;
-    protected $paymentService;
+    protected $freeMoPayService;
+    protected $paypalService;
 
-    public function __construct(WalletService $walletService, FreeMoPayService $paymentService)
-    {
+    public function __construct(
+        WalletService $walletService,
+        FreeMoPayService $freeMoPayService,
+        PayPalService $paypalService
+    ) {
         $this->walletService = $walletService;
-        $this->paymentService = $paymentService;
+        $this->freeMoPayService = $freeMoPayService;
+        $this->paypalService = $paypalService;
     }
 
     /**
@@ -77,8 +83,8 @@ class WalletController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'amount' => 'required|numeric|min:' . PlatformSetting::getMinimumDeposit(),
-            'payment_method' => 'required|in:mtn_money,orange_money',
-            'phone_number' => 'required|string',
+            'payment_method' => 'required|in:mtn_money,orange_money,paypal,credit_card,debit_card',
+            'phone_number' => 'required_if:payment_method,mtn_money,orange_money|string|nullable',
         ]);
 
         if ($validator->fails()) {
@@ -100,54 +106,109 @@ class WalletController extends Controller
             \Log::info('[Wallet Deposit] ║ 💰 INITIATING WALLET DEPOSIT                                      ║');
             \Log::info('[Wallet Deposit] ╚════════════════════════════════════════════════════════════════════╝');
             \Log::info('[Wallet Deposit]    👤 User: ' . $user->name . ' (ID: ' . $user->id . ')');
-            \Log::info('[Wallet Deposit]    💵 Amount: ' . $request->amount . ' XAF');
-            \Log::info('[Wallet Deposit]    📱 Phone: ' . $request->phone_number);
+            \Log::info('[Wallet Deposit]    💵 Amount: ' . $request->amount);
             \Log::info('[Wallet Deposit]    💳 Method: ' . $request->payment_method);
 
-            // Initiate payment via FreeMoPay (this creates the Payment record internally)
-            $payment = $this->paymentService->initPayment(
-                $user,
-                $request->amount,
-                $request->phone_number,
-                'Recharge wallet',
-                null, // externalId will be auto-generated
-                null  // no payable entity for wallet deposit
-            );
+            // Determine payment provider based on method
+            $isPayPalMethod = in_array($request->payment_method, ['paypal', 'credit_card', 'debit_card']);
 
-            \Log::info('[Wallet Deposit]    ✅ Payment created with ID: ' . $payment->id);
-            \Log::info('[Wallet Deposit]    📊 Payment status: ' . $payment->status);
+            if ($isPayPalMethod) {
+                // PayPal payment flow (includes credit/debit cards via PayPal)
+                \Log::info('[Wallet Deposit]    🌐 Using PayPal for payment');
 
-            // Check if payment was completed
-            if ($payment->status === 'completed') {
-                \Log::info('[Wallet Deposit]    🎉 Payment completed immediately, processing deposit...');
+                // Convert FCFA to USD for PayPal
+                $amountFCFA = $request->amount;
+                $exchangeRate = PlatformSetting::getExchangeRate();
+                $amountUSD = round($amountFCFA / $exchangeRate, 2);
 
-                // Process deposit and update wallet
-                $transaction = $this->walletService->processDeposit($user, $payment);
+                \Log::info('[Wallet Deposit]    💱 Currency conversion:');
+                \Log::info('[Wallet Deposit]       FCFA: ' . number_format($amountFCFA, 0, '.', ' ') . ' FCFA');
+                \Log::info('[Wallet Deposit]       Rate: 1 USD = ' . $exchangeRate . ' FCFA');
+                \Log::info('[Wallet Deposit]       USD: $' . number_format($amountUSD, 2));
 
-                \Log::info('[Wallet Deposit]    ✅ Wallet transaction created with ID: ' . $transaction->id);
-                \Log::info('[Wallet Deposit]    💰 New wallet balance: ' . $transaction->balance_after . ' XAF');
+                // Check minimum PayPal amount
+                $minUSD = PlatformSetting::getPayPalMinAmountUSD();
+                if ($amountUSD < $minUSD) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Le montant minimum pour PayPal est de " . ($minUSD * $exchangeRate) . " FCFA ($" . $minUSD . " USD)",
+                    ], 422);
+                }
 
+                $payment = $this->paypalService->initPayment(
+                    $user,
+                    $amountFCFA,  // Store FCFA amount in DB
+                    'Wallet deposit - TABAYA',
+                    null, // externalId will be auto-generated
+                    null,  // no payable entity for wallet deposit
+                    $amountUSD  // Pass USD amount for PayPal API
+                );
+
+                // PayPal returns immediately with approval URL (user redirects to PayPal)
                 return response()->json([
                     'success' => true,
-                    'message' => 'Deposit completed successfully',
+                    'message' => 'PayPal order created. Please complete payment.',
                     'data' => [
-                        'payment' => $payment->fresh(),
-                        'transaction' => $transaction,
-                        'wallet' => $this->walletService->getWalletStats($user),
-                        'status' => 'completed',
+                        'payment' => $payment,
+                        'approval_url' => $payment->payment_provider_response['approval_url'] ?? null,
+                        'order_id' => $payment->provider_reference,
+                        'status' => 'pending',
+                        'payment_method' => 'paypal',
+                        'amount_fcfa' => $amountFCFA,
+                        'amount_usd' => $amountUSD,
+                        'exchange_rate' => $exchangeRate,
                     ],
                 ]);
             } else {
-                \Log::info('[Wallet Deposit]    ⏳ Payment pending, waiting for user confirmation');
+                // FreeMoPay payment flow (Mobile Money)
+                \Log::info('[Wallet Deposit]    📱 Using FreeMoPay for payment');
+                \Log::info('[Wallet Deposit]    📱 Phone: ' . $request->phone_number);
 
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Payment is being processed',
-                    'data' => [
-                        'payment' => $payment->fresh(),
-                        'status' => 'pending',
-                    ],
-                ]);
+                // Initiate payment via FreeMoPay (this creates the Payment record internally)
+                $payment = $this->freeMoPayService->initPayment(
+                    $user,
+                    $request->amount,
+                    $request->phone_number,
+                    'Recharge wallet',
+                    null, // externalId will be auto-generated
+                    null  // no payable entity for wallet deposit
+                );
+
+                \Log::info('[Wallet Deposit]    ✅ Payment created with ID: ' . $payment->id);
+                \Log::info('[Wallet Deposit]    📊 Payment status: ' . $payment->status);
+
+                // Check if payment was completed
+                if ($payment->status === 'completed') {
+                    \Log::info('[Wallet Deposit]    🎉 Payment completed immediately, processing deposit...');
+
+                    // Process deposit and update wallet
+                    $transaction = $this->walletService->processDeposit($user, $payment);
+
+                    \Log::info('[Wallet Deposit]    ✅ Wallet transaction created with ID: ' . $transaction->id);
+                    \Log::info('[Wallet Deposit]    💰 New wallet balance: ' . $transaction->balance_after);
+
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Deposit completed successfully',
+                        'data' => [
+                            'payment' => $payment->fresh(),
+                            'transaction' => $transaction,
+                            'wallet' => $this->walletService->getWalletStats($user),
+                            'status' => 'completed',
+                        ],
+                    ]);
+                } else {
+                    \Log::info('[Wallet Deposit]    ⏳ Payment pending, waiting for user confirmation');
+
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Payment is being processed',
+                        'data' => [
+                            'payment' => $payment->fresh(),
+                            'status' => 'pending',
+                        ],
+                    ]);
+                }
             }
         } catch (Exception $e) {
             \Log::error('[Wallet Deposit] ╔════════════════════════════════════════════════════════════════════╗');

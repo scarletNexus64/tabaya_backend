@@ -107,6 +107,12 @@ class PlatformSettingResource extends Resource
                         if ($record->type === 'decimal' && str_contains($record->key, 'amount')) {
                             return number_format($value, 0, ',', ' ') . ' XAF';
                         }
+                        if ($record->key === 'fcfa_to_usd_exchange_rate') {
+                            return '1 USD = ' . number_format($value, 0, ',', ' ') . ' FCFA';
+                        }
+                        if ($record->key === 'paypal_min_amount_usd') {
+                            return '$' . number_format($value, 2) . ' USD';
+                        }
                         return $value;
                     })
                     ->searchable(),

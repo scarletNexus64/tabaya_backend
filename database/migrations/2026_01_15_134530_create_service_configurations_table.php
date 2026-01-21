@@ -44,6 +44,12 @@ return new class extends Migration
             $table->integer('freemopay_max_retries')->default(3);
             $table->decimal('freemopay_retry_delay', 3, 1)->default(2.0);
 
+            // PayPal Configuration
+            $table->string('paypal_mode')->default('sandbox'); // sandbox or live
+            $table->string('paypal_client_id')->nullable();
+            $table->text('paypal_client_secret')->nullable();
+            $table->string('paypal_webhook_id')->nullable();
+
             // Preferences
             $table->string('default_notification_channel')->default('sms'); // sms, whatsapp, email
 

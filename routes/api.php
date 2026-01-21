@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\WalletController;
 use App\Http\Controllers\Api\ContributionController;
 use App\Http\Controllers\Api\PlatformSettingController;
+use App\Http\Controllers\Api\PayPalController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -29,6 +30,10 @@ Route::get('/campaigns/{slug}', [CampaignController::class, 'show']);
 
 // Platform settings (public)
 Route::get('/platform-settings/wallet', [PlatformSettingController::class, 'getWalletSettings']);
+
+// PayPal payment callbacks (no authentication required for callbacks from PayPal)
+Route::get('/payments/paypal/success', [PayPalController::class, 'success']);
+Route::get('/payments/paypal/cancel', [PayPalController::class, 'cancel']);
 
 // Protected routes
 Route::middleware('auth:sanctum')->group(function () {
@@ -80,4 +85,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/contributions', [ContributionController::class, 'index']);
     Route::get('/contributions/{id}', [ContributionController::class, 'show']);
     Route::post('/contributions', [ContributionController::class, 'store']);
+
+    // PayPal order status check
+    Route::get('/payments/paypal/status/{orderId}', [PayPalController::class, 'checkStatus']);
 });

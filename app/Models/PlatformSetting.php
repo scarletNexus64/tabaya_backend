@@ -97,6 +97,22 @@ class PlatformSetting extends Model
     }
 
     /**
+     * Get FCFA to USD exchange rate
+     */
+    public static function getExchangeRate(): float
+    {
+        return (float) static::get('fcfa_to_usd_exchange_rate', 655.00);
+    }
+
+    /**
+     * Get minimum PayPal amount in USD
+     */
+    public static function getPayPalMinAmountUSD(): float
+    {
+        return (float) static::get('paypal_min_amount_usd', 1.00);
+    }
+
+    /**
      * Clear all settings cache
      */
     public static function clearCache(): void

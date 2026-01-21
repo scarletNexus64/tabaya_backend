@@ -278,4 +278,15 @@ class ServiceConfiguration extends Model
 
         return empty($errors);
     }
+
+    /**
+     * Check if PayPal is properly configured
+     */
+    public function isPayPalConfigured(): bool
+    {
+        return $this->is_active
+            && !empty($this->paypal_client_id)
+            && !empty($this->paypal_client_secret)
+            && in_array($this->paypal_mode, ['sandbox', 'live']);
+    }
 }
