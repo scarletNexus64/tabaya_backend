@@ -27,6 +27,7 @@ Route::get('/categories', [CategoryController::class, 'index']);
 Route::get('/categories/{slug}', [CategoryController::class, 'show']);
 Route::get('/campaigns', [CampaignController::class, 'index']);
 Route::get('/campaigns/{slug}', [CampaignController::class, 'show']);
+Route::get('/campaigns-map', [CampaignController::class, 'mapCampaigns']);
 
 // Platform settings (public)
 Route::get('/platform-settings/wallet', [PlatformSettingController::class, 'getWalletSettings']);

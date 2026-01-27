@@ -84,6 +84,8 @@ class CampaignController extends Controller
             'goal_amount' => 'required|numeric|min:1000',
             'end_date' => 'required|date|after:today',
             'image' => 'nullable|string',
+            'latitude' => 'nullable|numeric|between:-90,90',
+            'longitude' => 'nullable|numeric|between:-180,180',
         ]);
 
         $campaign = Campaign::create([
@@ -96,6 +98,8 @@ class CampaignController extends Controller
             'current_amount' => 0,
             'contributors_count' => 0,
             'image' => $request->image,
+            'latitude' => $request->latitude,
+            'longitude' => $request->longitude,
             'status' => 'pending', // Needs admin approval
             'start_date' => now(),
             'end_date' => $request->end_date,
@@ -133,9 +137,11 @@ class CampaignController extends Controller
             'goal_amount' => 'sometimes|numeric|min:1000',
             'end_date' => 'sometimes|date|after:today',
             'image' => 'nullable|string',
+            'latitude' => 'nullable|numeric|between:-90,90',
+            'longitude' => 'nullable|numeric|between:-180,180',
         ]);
 
-        $updateData = $request->only(['title', 'description', 'category_id', 'goal_amount', 'end_date', 'image']);
+        $updateData = $request->only(['title', 'description', 'category_id', 'goal_amount', 'end_date', 'image', 'latitude', 'longitude']);
 
         if (isset($updateData['title'])) {
             $updateData['slug'] = Str::slug($updateData['title']) . '-' . Str::random(6);
@@ -182,6 +188,20 @@ class CampaignController extends Controller
             ->with(['category'])
             ->latest()
             ->paginate(10);
+
+        return response()->json($campaigns);
+    }
+
+    /**
+     * Get all active campaigns with location data for map display.
+     */
+    public function mapCampaigns()
+    {
+        $campaigns = Campaign::where('status', 'active')
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude')
+            ->with(['user', 'category'])
+            ->get();
 
         return response()->json($campaigns);
     }
