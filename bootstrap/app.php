@@ -20,6 +20,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(prepend: [
             \Illuminate\Http\Middleware\HandleCors::class,
         ]);
+
+        // Les rappels du prestataire de paiement KPay (webhooks et retour de
+        // passerelle) arrivent sans session : ils doivent être exclus de la
+        // vérification CSRF au cas où le groupe « web » leur serait appliqué.
+        $middleware->validateCsrfTokens(except: [
+            'api/webhooks/*',
+            'api/payments/kpay/*',
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

@@ -22,6 +22,9 @@ class Campaign extends Model
         'image',
         'latitude',
         'longitude',
+        'country_code',
+        'region_id',
+        'city',
         'media',
         'status',
         'start_date',
@@ -52,6 +55,11 @@ class Campaign extends Model
     public function category()
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function region()
+    {
+        return $this->belongsTo(Region::class);
     }
 
     public function contributions()

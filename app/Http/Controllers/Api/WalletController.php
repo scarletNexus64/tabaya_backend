@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Services\WalletService;
 use App\Services\Payment\FreeMoPayService;
 use App\Services\Payment\PayPalService;
+use App\Models\Campaign;
 use App\Models\PlatformSetting;
 use App\Models\Payment;
 use App\Models\WalletTransaction;
+use App\Models\Withdrawal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Exception;
@@ -227,50 +229,154 @@ class WalletController extends Controller
     }
 
     /**
-     * Request withdrawal
+     * DÉSACTIVÉ — Retrait direct par l'utilisateur.
+     *
+     * Le retrait direct n'existe plus : le porteur de projet DEMANDE un
+     * retrait (voir requestWithdrawal()) et seul un administrateur peut
+     * l'approuver puis déclencher le versement via KPay
+     * (App\Http\Controllers\Admin\WithdrawalController::approve()).
+     *
+     * Cette méthode est conservée uniquement pour éviter une erreur 500 si
+     * une ancienne route ou un ancien client l'appelle encore.
+     *
+     * @deprecated Utiliser requestWithdrawal().
      */
     public function withdraw(Request $request)
     {
+        return response()->json([
+            'success' => false,
+            'message' => "Le retrait direct n'est plus disponible. Veuillez soumettre une demande de retrait ; "
+                . "elle sera validée par un administrateur.",
+        ], 410);
+    }
+
+    /**
+     * Demande de retrait par le porteur de projet.
+     *
+     * Crée UNIQUEMENT une Withdrawal en statut « pending » :
+     * aucun appel au prestataire de paiement, aucun débit.
+     * L'approbation et le versement relèvent exclusivement de l'administrateur.
+     */
+    public function requestWithdrawal(Request $request)
+    {
+        $minimum = PlatformSetting::getMinimumWithdrawal();
+
         $validator = Validator::make($request->all(), [
-            'amount' => 'required|numeric|min:' . PlatformSetting::getMinimumWithdrawal(),
-            'payment_method' => 'required|in:mtn_money,orange_money',
-            'phone_number' => 'required|string',
+            'campaign_id' => 'required|integer|exists:campaigns,id',
+            'amount' => 'required|numeric|min:' . $minimum,
+            'phone_number' => 'required|string|max:20',
+            'payment_method' => 'nullable|in:mobile_money,bank_transfer,cash',
+            'notes' => 'nullable|string|max:1000',
+        ], [
+            'campaign_id.required' => 'La campagne est obligatoire.',
+            'campaign_id.exists' => "Cette campagne n'existe pas.",
+            'amount.required' => 'Le montant est obligatoire.',
+            'amount.min' => "Le montant minimum d'un retrait est de {$minimum} FCFA.",
+            'phone_number.required' => 'Le numéro Mobile Money du bénéficiaire est obligatoire.',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Validation failed',
+                'message' => 'Les informations fournies sont invalides.',
                 'errors' => $validator->errors(),
             ], 422);
         }
 
         try {
             $user = $request->user();
+            $data = $validator->validated();
+            $amount = (float) $data['amount'];
 
-            // Process withdrawal request
-            $transaction = $this->walletService->processWithdrawal(
-                $user,
-                $request->amount,
-                $request->phone_number,
-                $request->payment_method
-            );
+            /** @var Campaign|null $campaign */
+            $campaign = Campaign::find($data['campaign_id']);
+
+            // 1. La campagne doit appartenir au demandeur.
+            if (! $campaign || (int) $campaign->user_id !== (int) $user->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Cette campagne ne vous appartient pas.",
+                ], 403);
+            }
+
+            // 2. Campagne terminée OU fonds effectivement disponibles.
+            $isFinished = $campaign->status === 'completed'
+                || ($campaign->end_date && now()->startOfDay()->gt($campaign->end_date));
+
+            // Fonds déjà engagés dans d'autres demandes de retrait.
+            $alreadyRequested = (float) Withdrawal::where('campaign_id', $campaign->id)
+                ->whereIn('status', ['pending', 'approved', 'processing', 'completed'])
+                ->sum('amount');
+
+            $available = (float) $campaign->current_amount - $alreadyRequested;
+
+            if (! $isFinished && $available < $amount) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Les fonds ne sont pas encore disponibles pour cette campagne.",
+                    'data' => [
+                        'available' => max(0, $available),
+                        'requested' => $amount,
+                    ],
+                ], 422);
+            }
+
+            if ($available < $amount) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Montant supérieur aux fonds disponibles pour cette campagne.',
+                    'data' => [
+                        'available' => max(0, $available),
+                        'requested' => $amount,
+                    ],
+                ], 422);
+            }
+
+            // 3. Création de la demande (aucun débit, aucun appel KPay).
+            $paymentMethod = $data['payment_method'] ?? 'mobile_money';
+            $fees = Withdrawal::calculateFees($amount, $paymentMethod);
+
+            $withdrawal = Withdrawal::create([
+                'campaign_id' => $campaign->id,
+                'user_id' => $user->id,
+                'amount' => $amount,
+                'fees' => $fees,
+                'net_amount' => $amount - $fees,
+                'phone_number' => $data['phone_number'],
+                'payment_method' => $paymentMethod,
+                'status' => 'pending',
+                'reference' => Withdrawal::generateReference(),
+                'notes' => $data['notes'] ?? null,
+            ]);
 
             return response()->json([
                 'success' => true,
-                'message' => 'Withdrawal request submitted. Funds will be processed shortly.',
-                'data' => [
-                    'transaction' => $transaction,
-                    'wallet' => $this->walletService->getWalletStats($user),
-                ],
-            ]);
+                'message' => 'Votre demande de retrait a été enregistrée. Elle sera examinée par un administrateur.',
+                'data' => $withdrawal,
+            ], 201);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Withdrawal request failed',
+                'message' => "La demande de retrait n'a pas pu être enregistrée.",
                 'error' => $e->getMessage(),
-            ], 400);
+            ], 500);
         }
+    }
+
+    /**
+     * Historique des demandes de retrait de l'utilisateur connecté.
+     */
+    public function myWithdrawals(Request $request)
+    {
+        $withdrawals = Withdrawal::where('user_id', $request->user()->id)
+            ->with('campaign:id,title,slug')
+            ->orderByDesc('created_at')
+            ->paginate(min(100, max(5, (int) $request->query('per_page', 20))));
+
+        return response()->json([
+            'success' => true,
+            'data' => $withdrawals,
+        ]);
     }
 
     /**

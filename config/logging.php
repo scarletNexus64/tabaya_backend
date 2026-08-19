@@ -123,6 +123,16 @@ return [
             'handler' => NullHandler::class,
         ],
 
+        // Canal dédié aux échanges avec le prestataire de paiement KPay.
+        // Les clés et secrets y sont systématiquement masqués.
+        'kpay' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/kpay.log'),
+            'level' => env('LOG_LEVEL', 'debug'),
+            'days' => env('LOG_DAILY_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
         'emergency' => [
             'path' => storage_path('logs/laravel.log'),
         ],

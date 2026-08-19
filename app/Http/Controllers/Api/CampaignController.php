@@ -14,8 +14,8 @@ class CampaignController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Campaign::with(['user', 'category'])
-            ->where('status', 'active');
+        $query = Campaign::with(['user', 'category', 'region'])
+            ->where('campaigns.status', 'active');
 
         // Filter by category
         if ($request->has('category')) {
@@ -24,12 +24,29 @@ class CampaignController extends Controller
             });
         }
 
+        // Filter by region (slug)
+        if ($request->filled('region')) {
+            $query->whereHas('region', function ($q) use ($request) {
+                $q->where('slug', $request->region);
+            });
+        }
+
+        // Filter by country (ISO 3166-1 alpha-3)
+        if ($request->filled('country')) {
+            $query->where('campaigns.country_code', strtoupper($request->country));
+        }
+
+        // Filter by city
+        if ($request->filled('city')) {
+            $query->where('campaigns.city', 'like', "%{$request->city}%");
+        }
+
         // Search
         if ($request->has('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
+                $q->where('campaigns.title', 'like', "%{$search}%")
+                    ->orWhere('campaigns.description', 'like', "%{$search}%");
             });
         }
 
@@ -37,16 +54,22 @@ class CampaignController extends Controller
         $sortBy = $request->get('sort', 'latest');
         switch ($sortBy) {
             case 'popular':
-                $query->orderBy('contributors_count', 'desc');
+                $query->orderBy('campaigns.contributors_count', 'desc');
                 break;
             case 'ending_soon':
-                $query->orderBy('end_date', 'asc');
+                $query->orderBy('campaigns.end_date', 'asc');
                 break;
             case 'highest_funded':
-                $query->orderBy('current_amount', 'desc');
+                $query->orderBy('campaigns.current_amount', 'desc');
+                break;
+            case 'region':
+                $query->select('campaigns.*')
+                    ->leftJoin('regions', 'campaigns.region_id', '=', 'regions.id')
+                    ->orderBy('regions.name', 'asc')
+                    ->orderBy('campaigns.city', 'asc');
                 break;
             default:
-                $query->latest();
+                $query->latest('campaigns.created_at');
         }
 
         $campaigns = $query->paginate(12);
@@ -60,7 +83,7 @@ class CampaignController extends Controller
     public function show($slug)
     {
         $campaign = Campaign::where('slug', $slug)
-            ->with(['user', 'category', 'contributions' => function ($query) {
+            ->with(['user', 'category', 'region', 'contributions' => function ($query) {
                 $query->where('status', 'completed')
                     ->where('is_anonymous', false)
                     ->with('user')
@@ -86,6 +109,9 @@ class CampaignController extends Controller
             'image' => 'nullable|string',
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
+            'region_id' => 'nullable|exists:regions,id',
+            'country_code' => 'nullable|string|size:3',
+            'city' => 'nullable|string|max:120',
         ]);
 
         $campaign = Campaign::create([
@@ -100,6 +126,9 @@ class CampaignController extends Controller
             'image' => $request->image,
             'latitude' => $request->latitude,
             'longitude' => $request->longitude,
+            'region_id' => $request->region_id,
+            'country_code' => $request->country_code ? strtoupper($request->country_code) : null,
+            'city' => $request->city,
             'status' => 'pending', // Needs admin approval
             'start_date' => now(),
             'end_date' => $request->end_date,
@@ -107,7 +136,7 @@ class CampaignController extends Controller
 
         return response()->json([
             'message' => 'Campagne créée avec succès. En attente de validation.',
-            'campaign' => $campaign->load(['user', 'category']),
+            'campaign' => $campaign->load(['user', 'category', 'region']),
         ], 201);
     }
 
@@ -139,19 +168,38 @@ class CampaignController extends Controller
             'image' => 'nullable|string',
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
+            'region_id' => 'nullable|exists:regions,id',
+            'country_code' => 'nullable|string|size:3',
+            'city' => 'nullable|string|max:120',
         ]);
 
-        $updateData = $request->only(['title', 'description', 'category_id', 'goal_amount', 'end_date', 'image', 'latitude', 'longitude']);
+        $updateData = $request->only([
+            'title',
+            'description',
+            'category_id',
+            'goal_amount',
+            'end_date',
+            'image',
+            'latitude',
+            'longitude',
+            'region_id',
+            'country_code',
+            'city',
+        ]);
 
         if (isset($updateData['title'])) {
             $updateData['slug'] = Str::slug($updateData['title']) . '-' . Str::random(6);
+        }
+
+        if (! empty($updateData['country_code'])) {
+            $updateData['country_code'] = strtoupper($updateData['country_code']);
         }
 
         $campaign->update($updateData);
 
         return response()->json([
             'message' => 'Campagne mise à jour avec succès',
-            'campaign' => $campaign->load(['user', 'category']),
+            'campaign' => $campaign->load(['user', 'category', 'region']),
         ]);
     }
 
@@ -200,7 +248,7 @@ class CampaignController extends Controller
         $campaigns = Campaign::where('status', 'active')
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
-            ->with(['user', 'category'])
+            ->with(['user', 'category', 'region'])
             ->get();
 
         return response()->json($campaigns);

@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Campaign;
 use App\Models\Category;
 use App\Models\Contribution;
+use App\Models\Region;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
@@ -44,6 +45,10 @@ class DatabaseSeeder extends Seeder
             'status' => 'active',
             'email_verified_at' => now(),
         ]);
+
+        // Create Regions
+        $this->command->info('📍 Creating regions...');
+        $this->call(RegionSeeder::class);
 
         // Create Categories
         $this->command->info('📁 Creating categories...');
@@ -126,6 +131,7 @@ class DatabaseSeeder extends Seeder
         $this->command->newLine();
         $this->command->info('📊 Summary:');
         $this->command->info('   - Users: ' . User::count());
+        $this->command->info('   - Regions: ' . Region::count());
         $this->command->info('   - Categories: ' . Category::count());
         $this->command->info('   - Campaigns: ' . Campaign::count());
         $this->command->info('   - Contributions: ' . Contribution::count());
